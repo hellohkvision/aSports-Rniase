@@ -1244,22 +1244,49 @@
       }).join('');
     }
 
+    function isSuspiciousPartner(raw) {
+      const s = String(raw || '').trim();
+      if (!s || s === 'N/A' || s === '—') return 'Missing';
+      const letters = s.replace(/[^a-zA-Z]/g, '').toLowerCase();
+      if (letters.length < 3) return 'Numbers/Short'; // e.g. "69"
+      const dummy = ['test', 'testing', 'asdf', 'qwer', 'qwerty', 'abcd', 'abc', 'xyz', 'demo', 'fake', 'none', 'random', 'null', 'nil', 'na'];
+      if (dummy.includes(letters)) return 'Dummy';
+      if (/(.)\1{2,}/.test(letters)) return 'Random?'; // e.g. "jYjhhhjhhj"
+      if (!/[aeiouy]/.test(letters)) return 'Random?'; // no vowels
+      // Single-word odd repetition like "uuhuh" or "jjhj"
+      const firstWord = s.split(/\s+/)[0].replace(/[^a-zA-Z]/g, '').toLowerCase();
+      if (!/\s/.test(s) && firstWord.length >= 4) {
+        const uniq = new Set(firstWord.split('')).size;
+        if (uniq <= Math.ceil(firstWord.length * 0.5) && firstWord.length <= 8) return 'Random?';
+        if (/[bcdfghjklmnpqrstvwxyz]{4,}/.test(firstWord)) return 'Random?';
+      }
+      return '';
+    }
+
     function renderDoubles() {
       const events = [...new Set(REPORT.doubles.map(d => d.event))];
       const opts = events.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
+      const flaggedCount = REPORT.doubles.filter(d => Boolean(isSuspiciousPartner(d.partner))).length;
       $('panel-doubles').innerHTML = `
         <div class="card">
           <div class="card-head">
-            <h2>Doubles & Mix Doubles Teams (${REPORT.doubles.length})</h2>
+            <div>
+              <h2>Doubles & Mix Doubles Teams (${REPORT.doubles.length})</h2>
+              <small id="doubles-meta" style="color:#64748b">${flaggedCount ? `${flaggedCount} suspicious partner entry flagged` : 'All partner names look valid'}</small>
+            </div>
             <div class="filter-bar">
               <select id="filter-doubles" onchange="filterDoubles()">
                 <option value="ALL">All Double Events</option>${opts}
+              </select>
+              <select id="flag-doubles" onchange="filterDoubles()">
+                <option value="ALL">All Pairs</option>
+                <option value="FLAGGED">Flagged / Random Only (${flaggedCount})</option>
               </select>
             </div>
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Sr</th><th class="left">Event</th><th class="left">Student Name</th><th>Roll No</th><th>Class</th><th class="left">Contact</th><th class="left">Partner Details</th></tr></thead>
+              <thead><tr><th>Sr</th><th class="left">Event</th><th class="left">Student Name</th><th>Roll No</th><th>Class</th><th class="left">Contact</th><th class="left">Partner Details</th><th class="no-print">Action</th></tr></thead>
               <tbody id="doubles-body"></tbody>
             </table>
           </div>
@@ -1269,13 +1296,24 @@
 
     function filterDoubles() {
       const ev = $('filter-doubles')?.value || 'ALL';
+      const fl = $('flag-doubles')?.value || 'ALL';
       const tbody = $('doubles-body');
-      const list = REPORT.doubles.filter(d => ev === 'ALL' || d.event === ev);
+      const list = REPORT.doubles
+        .map(d => ({ ...d, partnerFlag: isSuspiciousPartner(d.partner) }))
+        .filter(d => {
+          if (ev !== 'ALL' && d.event !== ev) return false;
+          if (fl === 'FLAGGED' && !d.partnerFlag) return false;
+          return true;
+        });
       if (!list.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="empty">No double teams registered yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="empty">No matching double teams found.</td></tr>';
         return;
       }
-      tbody.innerHTML = list.map((d, idx) => `
+      tbody.innerHTML = list.map((d, idx) => {
+        const flagBadge = d.partnerFlag
+          ? ` <span class="no-print" style="display:inline-block;margin-left:6px;background:#fce7f3;color:#9d174d;border:1px solid #f9a8d4;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;vertical-align:middle">${esc(d.partnerFlag)}</span>`
+          : '';
+        return `
         <tr>
           <td>${idx + 1}</td>
           <td class="left"><span class="pill in">${esc(d.event)}</span></td>
@@ -1283,8 +1321,15 @@
           <td>${esc(d.rollNo)}</td>
           <td>${esc(d.course)} (${esc(d.year)})</td>
           <td class="left">${contactLinks(d.mobile)}</td>
-          <td class="left">${esc(d.partner)}</td>
-        </tr>`).join('');
+          <td class="left">${esc(d.partner)}${flagBadge}</td>
+          <td class="no-print">
+            <button type="button" onclick="deleteStudentEntry('${esc(d.regId).replace(/'/g, "\\'")}', '${esc(d.name).replace(/'/g, "\\'")}')"
+              style="background:#fff1f2;border:1px solid #fecdd3;color:#e11d48;border-radius:8px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer">
+              Remove
+            </button>
+          </td>
+        </tr>`;
+      }).join('');
     }
 
     function getEventPartner(raw, evName) {
@@ -1446,7 +1491,10 @@
       $('panel-students').innerHTML = `
         <div class="card">
           <div class="card-head">
-            <h2>All Registered Students (${REPORT.summary.totalStudents})</h2>
+            <div>
+              <h2>All Registered Students (${REPORT.summary.totalStudents})</h2>
+              <small id="all-students-count" style="color:#64748b"></small>
+            </div>
             <div class="filter-bar">
               <input type="text" id="search-all" placeholder="Search name, roll, mobile..." oninput="filterAllStudents()" />
               <select id="gender-all" onchange="filterAllStudents()">
@@ -1460,6 +1508,14 @@
                 <option value="B.Ed.|2nd Year">B.Ed. — 2nd Year</option>
                 <option value="M.Ed.|1st Year">M.Ed. — 1st Year</option>
                 <option value="M.Ed.|2nd Year">M.Ed. — 2nd Year</option>
+              </select>
+              <select id="flag-all" onchange="filterAllStudents()">
+                <option value="ALL">All Entries</option>
+                <option value="ANY_DUP">Duplicates Only (Any)</option>
+                <option value="DUP_ROLL">Duplicate Roll No</option>
+                <option value="DUP_PHONE">Duplicate Mobile</option>
+                <option value="DUP_NAME">Same Name</option>
+                <option value="SUSPICIOUS">Suspicious / Random</option>
               </select>
             </div>
           </div>
@@ -1475,31 +1531,101 @@
       filterAllStudents();
     }
 
+    function computeStudentFlags(all) {
+      const rollCount = {};
+      const phoneCount = {};
+      const nameCount = {};
+      const norm = v => String(v || '').trim().toLowerCase();
+
+      all.forEach(s => {
+        const r = String(s.rollNo || '').trim().toUpperCase();
+        const p = String(s.mobile || '').replace(/\D/g, '');
+        const n = norm(s.name).replace(/\s+/g, ' ');
+        if (r) rollCount[r] = (rollCount[r] || 0) + 1;
+        if (p) phoneCount[p] = (phoneCount[p] || 0) + 1;
+        if (n) nameCount[n] = (nameCount[n] || 0) + 1;
+      });
+
+      const fakeNames = ['test', 'asdf', 'qwer', 'abcd', 'abc', 'xyz', 'demo', 'fake', 'none', 'na', 'hi', 'hello', 'random', 'admin', 'user'];
+      const fakePhones = ['9999999999', '9876543210', '8888888888', '7777777777', '6666666666', '9000000000', '9123456789', '9988776655'];
+
+      return all.map(s => {
+        const r = String(s.rollNo || '').trim().toUpperCase();
+        const p = String(s.mobile || '').replace(/\D/g, '');
+        const n = norm(s.name).replace(/\s+/g, ' ');
+        const flags = [];
+
+        if (r && rollCount[r] > 1) flags.push({ key: 'DUP_ROLL', label: 'Dup Roll', bg: '#fef3c7', fg: '#92400e' });
+        if (p && phoneCount[p] > 1) flags.push({ key: 'DUP_PHONE', label: 'Dup Mobile', bg: '#fee2e2', fg: '#991b1b' });
+        if (n && nameCount[n] > 1) flags.push({ key: 'DUP_NAME', label: 'Same Name', bg: '#e0e7ff', fg: '#3730a3' });
+
+        const compactName = n.replace(/[^a-z]/g, '');
+        const isSuspiciousName =
+          compactName.length < 3 ||
+          fakeNames.includes(compactName) ||
+          /^(.)\1{2,}$/.test(compactName) ||
+          /(.)\1{3,}/.test(compactName) ||
+          /\d{3,}/.test(n);
+        const isSuspiciousPhone =
+          p.length !== 10 ||
+          fakePhones.includes(p) ||
+          /(\d)\1{6,}/.test(p);
+        const isSuspiciousRoll =
+          r.length < 2 ||
+          /^(.)\1{2,}$/.test(r) ||
+          ['TEST', 'ABC', 'XYZ', 'ASDF', '123', '1234'].includes(r);
+
+        if (isSuspiciousName || isSuspiciousPhone || isSuspiciousRoll) {
+          flags.push({ key: 'SUSPICIOUS', label: 'Random?', bg: '#fce7f3', fg: '#9d174d' });
+        }
+
+        return { ...s, flags };
+      });
+    }
+
     function filterAllStudents() {
       const q = ($('search-all')?.value || '').trim().toLowerCase();
       const g = $('gender-all')?.value || 'ALL';
       const c = $('class-all')?.value || 'ALL';
-      const all = [
+      const fl = $('flag-all')?.value || 'ALL';
+      const base = [
         ...REPORT.boys.students.map(s => ({ ...s, gender: 'Men' })),
         ...REPORT.girls.students.map(s => ({ ...s, gender: 'Women' }))
       ].sort((a, b) => a.course.localeCompare(b.course) || a.year.localeCompare(b.year) || a.rollNo.localeCompare(b.rollNo));
 
+      const all = computeStudentFlags(base);
+
       const list = all.filter(s => {
         if (g !== 'ALL' && s.gender !== g) return false;
         if (c !== 'ALL' && `${s.course}|${s.year}` !== c) return false;
+        if (fl === 'ANY_DUP' && !s.flags.some(f => f.key.startsWith('DUP_'))) return false;
+        if (fl !== 'ALL' && fl !== 'ANY_DUP' && !s.flags.some(f => f.key === fl)) return false;
         if (!q) return true;
         return `${s.name} ${s.rollNo} ${s.mobile} ${s.regId} ${s.outdoorEvents} ${s.indoorEvents}`.toLowerCase().includes(q);
       });
+
+      const countEl = $('all-students-count');
+      if (countEl) {
+        const dupCnt = all.filter(s => s.flags.some(f => f.key.startsWith('DUP_'))).length;
+        const susCnt = all.filter(s => s.flags.some(f => f.key === 'SUSPICIOUS')).length;
+        countEl.textContent = `Showing ${list.length} of ${all.length} · ${dupCnt} duplicate-flagged · ${susCnt} suspicious`;
+      }
 
       const tbody = $('all-students-body');
       if (!list.length) {
         tbody.innerHTML = '<tr><td colspan="10" class="empty">No matching students found.</td></tr>';
         return;
       }
-      tbody.innerHTML = list.map((s, i) => `
+      tbody.innerHTML = list.map((s, i) => {
+        const badges = s.flags.length
+          ? '<div class="no-print" style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px">' + s.flags.map(f =>
+              `<span style="background:${f.bg};color:${f.fg};font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px">${f.label}</span>`
+            ).join('') + '</div>'
+          : '';
+        return `
         <tr>
           <td>${i + 1}</td>
-          <td class="left"><strong>${esc(s.name)}</strong><br><small style="color:#64748b">${esc(s.regId)}</small></td>
+          <td class="left"><strong>${esc(s.name)}</strong><br><small style="color:#64748b">${esc(s.regId)}</small>${badges}</td>
           <td>${esc(s.rollNo)}</td>
           <td><span class="pill ${s.gender === 'Men' ? 'men' : 'women'}">${s.gender}</span></td>
           <td>${esc(s.course)} (${esc(s.year)})</td>
@@ -1516,7 +1642,8 @@
               Remove
             </button>
           </td>
-        </tr>`).join('');
+        </tr>`;
+      }).join('');
     }
 
     async function deleteStudentEntry(regId, name) {
