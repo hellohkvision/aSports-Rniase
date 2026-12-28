@@ -81,7 +81,62 @@ function onOpen() {
     .addSeparator()
     .addItem('Toggle Registration (OPEN / CLOSED)', 'toggleRegistration')
     .addItem('Format Registrations Sheet (Fit Columns)', 'formatRegistrationsSheet')
+    .addItem('Remove Duplicate Rows (Keep Latest)', 'removeDuplicateRows')
     .addToUi();
+}
+
+/**
+ * Finds and removes duplicate rows in Registrations (by Roll No or Mobile No),
+ * keeping the most recent (bottom-most) submission.
+ */
+function removeDuplicateRows() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(CONFIG.REG_SHEET);
+  if (!sheet || sheet.getLastRow() <= 1) {
+    ui.alert('No registration rows to check.');
+    return;
+  }
+
+  const lastRow = sheet.getLastRow();
+  const rows = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
+  const seenRoll = new Set();
+  const seenPhone = new Set();
+  const toDelete = []; // 1-based sheet row numbers
+
+  // Walk from bottom (latest) to top (oldest) so we keep the latest entry
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const roll = String(rows[i][3] || '').trim().toUpperCase();
+    const crs = String(rows[i][5] || '').trim();
+    const yr = String(rows[i][6] || '').trim();
+    const rollKey = roll ? (crs + '|' + yr + '|' + roll) : '';
+    const phone = String(rows[i][7] || '').replace(/\D/g, '');
+    const isDupRoll = rollKey && seenRoll.has(rollKey);
+    const isDupPhone = phone && seenPhone.has(phone);
+    if (isDupRoll || isDupPhone) {
+      toDelete.push(i + 2);
+    } else {
+      if (rollKey) seenRoll.add(rollKey);
+      if (phone) seenPhone.add(phone);
+    }
+  }
+
+  if (toDelete.length === 0) {
+    ui.alert('No duplicates found! All registrations are unique.');
+    return;
+  }
+
+  const confirm = ui.alert(
+    'Remove Duplicates',
+    'Found ' + toDelete.length + ' older duplicate row(s) (matching Roll No or Mobile No).\n\nDelete them and keep only the latest entry?',
+    ui.ButtonSet.YES_NO
+  );
+  if (confirm !== ui.Button.YES) return;
+
+  // toDelete is already sorted descending (bottom -> top)
+  toDelete.forEach(r => sheet.deleteRow(r));
+  formatRegistrationsSheet();
+  ui.alert('Done! Removed ' + toDelete.length + ' duplicate row(s). Run "0. Refresh FULL Workbook" to update summary tabs.');
 }
 
 /**
@@ -109,7 +164,7 @@ function setupAll() {
   const dash = setupDashboard();
   reg.setTabColor('#1d4ed8');
   ctrl.setTabColor('#d97706');
-  dash.setTabColor('#0f172a');
+  dash.setTabColor('#1e40af');
   ss.setActiveSheet(dash);
   ss.moveActiveSheet(1);
 }
@@ -147,6 +202,10 @@ function doPost(e) {
       result = lookupRegistration(String(payload.regId || ''), String(payload.phone || ''));
     } else if (payload && payload.action === 'update') {
       result = updateForm(payload);
+    } else if (payload && payload.action === 'resetAll') {
+      result = resetAllRegistrations(String(payload.pin || ''), String(payload.confirmWord || ''));
+    } else if (payload && payload.action === 'deleteEntry') {
+      result = deleteSingleRegistration(String(payload.pin || ''), String(payload.regId || ''));
     } else {
       result = submitForm(payload);
     }
@@ -157,6 +216,73 @@ function doPost(e) {
     return ContentService
       .createTextOutput(JSON.stringify({ success: false, message: 'Invalid request: ' + err.message }))
       .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+/**
+ * Clears all registration data rows (keeps headers & formatting intact).
+ * Double-verified server-side: requires Admin PIN + exact word "RESET".
+ */
+function resetAllRegistrations(pin, confirmWord) {
+  const expectedPin = String(CONFIG.DEFAULT_ADMIN_PIN || '2027').trim();
+  if (String(pin || '').trim() !== expectedPin) {
+    return { success: false, message: 'Invalid Admin PIN.' };
+  }
+  if (String(confirmWord || '').trim().toUpperCase() !== 'RESET') {
+    return { success: false, message: 'Type RESET to confirm.' };
+  }
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(CONFIG.REG_SHEET);
+    if (!sheet) return { success: true, cleared: 0 };
+    const lastRow = sheet.getLastRow();
+    const count = Math.max(0, lastRow - 1);
+    if (count > 0) {
+      sheet.deleteRows(2, count);
+    }
+    return { success: true, cleared: count, message: count + ' registration(s) cleared successfully.' };
+  } catch (err) {
+    return { success: false, message: 'Reset failed: ' + err.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Deletes a single registration row by Reg ID (Admin PIN required).
+ */
+function deleteSingleRegistration(pin, regId) {
+  const expectedPin = String(CONFIG.DEFAULT_ADMIN_PIN || '2027').trim();
+  if (String(pin || '').trim() !== expectedPin) {
+    return { success: false, message: 'Invalid Admin PIN.' };
+  }
+  const targetId = String(regId || '').trim().toUpperCase();
+  if (!targetId) return { success: false, message: 'Missing Registration ID.' };
+
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(CONFIG.REG_SHEET);
+    if (!sheet || sheet.getLastRow() <= 1) {
+      return { success: false, message: 'Registration not found.' };
+    }
+    const lastRow = sheet.getLastRow();
+    const data = sheet.getRange(2, 2, lastRow - 1, 2).getValues(); // Reg ID, Full Name
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0] || '').trim().toUpperCase() === targetId) {
+        const name = String(data[i][1] || '');
+        sheet.deleteRow(i + 2);
+        return { success: true, message: 'Removed ' + targetId + (name ? ' (' + name + ')' : '') };
+      }
+    }
+    return { success: false, message: 'Registration ID "' + targetId + '" not found.' };
+  } catch (err) {
+    return { success: false, message: 'Delete failed: ' + err.message };
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -250,6 +376,10 @@ function updateForm(payload) {
     if (!fullName || !rollNo || !gender || !course || !year) {
       return { success: false, message: 'Please fill in all required student details.' };
     }
+    const nameErr = validateRealNameServer(fullName);
+    if (nameErr) {
+      return { success: false, message: nameErr };
+    }
     if (gender !== 'Men' && gender !== 'Women') {
       return { success: false, message: 'Please select a valid gender (Men or Women).' };
     }
@@ -297,14 +427,16 @@ function updateForm(payload) {
       return { success: false, message: 'Registration ID & Mobile verification failed.' };
     }
 
-    // Check duplicates excluding own row
+    // Check duplicates excluding own row (Roll No is unique per Course + Year)
     if (ctrl.blockDupRoll || ctrl.blockDupPhone) {
       for (let i = 0; i < allRows.length; i++) {
         if (i === targetIdx) continue;
         const eRoll = String(allRows[i][3] || '').trim().toUpperCase();
+        const eCourse = String(allRows[i][5] || '').trim();
+        const eYear = String(allRows[i][6] || '').trim();
         const ePhone = String(allRows[i][7] || '').replace(/\D/g, '');
-        if (ctrl.blockDupRoll && eRoll === rollNo) {
-          return { success: false, message: 'Roll Number "' + rollNo + '" is already used by another student.' };
+        if (ctrl.blockDupRoll && eRoll === rollNo && eCourse === course && eYear === year) {
+          return { success: false, message: 'Roll Number "' + rollNo + '" is already used in ' + course + ' (' + year + ').' };
         }
         if (ctrl.blockDupPhone && ePhone === phone) {
           return { success: false, message: 'Mobile Number "' + phone + '" is already used by another student.' };
@@ -628,7 +760,7 @@ function formatRegistrationsSheet() {
     .setFontWeight('bold')
     .setFontFamily('Arial')
     .setFontSize(10)
-    .setBackground('#0f172a')
+    .setBackground('#1e40af')
     .setFontColor('#ffffff')
     .setHorizontalAlignment('center')
     .setVerticalAlignment('middle')
@@ -666,7 +798,7 @@ function setupAdminControl() {
   }
   if (ctrl.getLastRow() === 0) {
     ctrl.getRange('A1:C1').merge().setValue('ADMIN CONTROL PANEL — Annual Athletic Meet 2027')
-      .setBackground('#09090b').setFontColor('#ffffff').setFontWeight('bold').setFontSize(12)
+      .setBackground('#1e40af').setFontColor('#ffffff').setFontWeight('bold').setFontSize(12)
       .setHorizontalAlignment('center').setVerticalAlignment('middle');
     ctrl.setRowHeight(1, 36);
 
@@ -766,7 +898,7 @@ function setupDashboard() {
   // Official Institutional Title Banner
   dash.getRange('A1:F1').merge()
     .setValue('RADHANATH IASE, KATAKA  ·  ANNUAL ATHLETIC MEET 2027 & INDOOR GAMES')
-    .setBackground('#0f172a').setFontColor('#ffffff').setFontWeight('bold')
+    .setBackground('#1e40af').setFontColor('#ffffff').setFontWeight('bold')
     .setFontSize(13).setHorizontalAlignment('left').setVerticalAlignment('middle');
   dash.getRange('A2:F2').merge()
     .setValue('Official Participation Dashboard  |  Notice No. 2040 · Dated 21.12.2026  |  Last Date: 05.01.2027  |  Meet: 12–13 Jan 2027 (Sunshine Field)')
@@ -1155,7 +1287,7 @@ function generateSportWiseData(ss, allData) {
   // Title Banner
   sh.getRange(1, 1, 1, COLS).merge()
     .setValue('SPORT-WISE STUDENT DATA — ANNUAL ATHLETIC MEET 2027 (RADHANATH IASE, KATAKA)')
-    .setBackground('#0f172a').setFontColor('#ffffff').setFontWeight('bold')
+    .setBackground('#1e40af').setFontColor('#ffffff').setFontWeight('bold')
     .setFontSize(12).setHorizontalAlignment('left').setVerticalAlignment('middle');
   sh.setRowHeight(1, 38);
   sh.getRange(2, 1, 1, COLS).merge()
@@ -1269,7 +1401,7 @@ function generateBoysSummary(ss, allData) {
   // Title Banner
   sh.getRange('A1:H1').merge()
     .setValue('BOYS PARTICIPATION SUMMARY — ANNUAL ATHLETIC MEET 2027 (RADHANATH IASE, KATAKA)')
-    .setBackground('#0f172a').setFontColor('#ffffff').setFontWeight('bold')
+    .setBackground('#1e40af').setFontColor('#ffffff').setFontWeight('bold')
     .setFontSize(12).setHorizontalAlignment('left').setVerticalAlignment('middle');
   sh.setRowHeight(1, 36);
   sh.setRowHeight(2, 10);
@@ -1330,7 +1462,7 @@ function generateBoysSummary(ss, allData) {
     .concat(INDOOR_EVENTS.map(n => ({ type: 'Indoor', name: n, col: 10 })));
 
   sh.getRange('A14:H14').merge().setValue('2. BOYS — GAME-WISE STRUCTURED COUNT (OUTDOOR & INDOOR)')
-    .setBackground('#0f172a').setFontColor('#ffffff').setFontWeight('bold').setFontSize(10).setVerticalAlignment('middle');
+    .setBackground('#1e40af').setFontColor('#ffffff').setFontWeight('bold').setFontSize(10).setVerticalAlignment('middle');
   sh.getRange('A15:H15').setValues([['Type', 'Game / Event Name', 'B.Ed. 1st', 'B.Ed. 2nd', 'M.Ed. 1st', 'M.Ed. 2nd', 'Total Boys', '% of Boys']])
     .setBackground('#f1f5f9').setFontWeight('bold').setFontSize(9.5).setHorizontalAlignment('center');
 
@@ -1633,6 +1765,28 @@ function extractPartner(raw, evName) {
 /**
  * Handles form submission (uses live Admin_Control settings)
  */
+function validateRealNameServer(name) {
+  const clean = String(name || '').trim().replace(/\s+/g, ' ');
+  if (!/^[A-Za-z.\s'-]+$/.test(clean)) {
+    return 'Full Name should contain only letters (no numbers or symbols).';
+  }
+  const letters = clean.replace(/[^A-Za-z]/g, '').toLowerCase();
+  if (letters.length < 3) {
+    return 'Please enter your real Full Name.';
+  }
+  const dummy = ['test', 'testing', 'asdf', 'qwerty', 'abcd', 'abc', 'xyz', 'demo', 'fake', 'random', 'none', 'admin', 'user', 'sample', 'hello', 'hi', 'boy', 'girl', 'name', 'student', 'null'];
+  if (dummy.indexOf(letters) !== -1) {
+    return 'Please enter your real Full Name (not a test/dummy word).';
+  }
+  if (/(.)\1{2,}/.test(letters)) {
+    return 'Please enter a valid Full Name (no repeated random letters).';
+  }
+  if (!/[aeiouy]/.test(letters)) {
+    return 'Please enter your real Full Name.';
+  }
+  return '';
+}
+
 function submitForm(payload) {
   const lock = LockService.getScriptLock();
   try {
@@ -1663,6 +1817,10 @@ function submitForm(payload) {
 
     if (!fullName || !rollNo || !gender || !course || !year) {
       return { success: false, message: 'Please fill in all required student details.' };
+    }
+    const nameErr = validateRealNameServer(fullName);
+    if (nameErr) {
+      return { success: false, message: nameErr };
     }
     if (gender !== 'Men' && gender !== 'Women') {
       return { success: false, message: 'Please select a valid gender (Men or Women).' };
@@ -1698,14 +1856,16 @@ function submitForm(payload) {
     const lastRow = sheet.getLastRow();
 
     if (lastRow > 1 && (ctrl.blockDupRoll || ctrl.blockDupPhone)) {
-      const existingData = sheet.getRange(2, 4, lastRow - 1, 5).getValues();
+      const existingData = sheet.getRange(2, 4, lastRow - 1, 5).getValues(); // D: Roll, E: Gender, F: Course, G: Year, H: Phone
       for (let i = 0; i < existingData.length; i++) {
         const existingRoll = String(existingData[i][0] || '').trim().toUpperCase();
+        const existingCourse = String(existingData[i][2] || '').trim();
+        const existingYear = String(existingData[i][3] || '').trim();
         const existingPhone = String(existingData[i][4] || '').replace(/\D/g, '');
-        if (ctrl.blockDupRoll && existingRoll === rollNo) {
+        if (ctrl.blockDupRoll && existingRoll === rollNo && existingCourse === course && existingYear === year) {
           return {
             success: false,
-            message: 'Roll Number "' + rollNo + '" is already registered! Contact Secretary, Athletic Society for any change.'
+            message: 'Roll Number "' + rollNo + '" is already registered in ' + course + ' (' + year + ')! Use "Edit My Form" to update your entry.'
           };
         }
         if (ctrl.blockDupPhone && existingPhone === phone) {

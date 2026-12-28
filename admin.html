@@ -797,7 +797,7 @@
     let REPORT = null;
     let activeTab = 'overview';
     let charts = {};
-    const PIN_KEY = 'riase_admin_pin_2027';
+    const PIN_KEY = 'rniase_admin_pin_2027';
 
     const $ = id => document.getElementById(id);
 
@@ -1540,9 +1540,10 @@
 
       all.forEach(s => {
         const r = String(s.rollNo || '').trim().toUpperCase();
+        const rKey = r ? `${s.course}|${s.year}|${r}` : '';
         const p = String(s.mobile || '').replace(/\D/g, '');
         const n = norm(s.name).replace(/\s+/g, ' ');
-        if (r) rollCount[r] = (rollCount[r] || 0) + 1;
+        if (rKey) rollCount[rKey] = (rollCount[rKey] || 0) + 1;
         if (p) phoneCount[p] = (phoneCount[p] || 0) + 1;
         if (n) nameCount[n] = (nameCount[n] || 0) + 1;
       });
@@ -1552,11 +1553,12 @@
 
       return all.map(s => {
         const r = String(s.rollNo || '').trim().toUpperCase();
+        const rKey = r ? `${s.course}|${s.year}|${r}` : '';
         const p = String(s.mobile || '').replace(/\D/g, '');
         const n = norm(s.name).replace(/\s+/g, ' ');
         const flags = [];
 
-        if (r && rollCount[r] > 1) flags.push({ key: 'DUP_ROLL', label: 'Dup Roll', bg: '#fef3c7', fg: '#92400e' });
+        if (rKey && rollCount[rKey] > 1) flags.push({ key: 'DUP_ROLL', label: 'Dup Roll', bg: '#fef3c7', fg: '#92400e' });
         if (p && phoneCount[p] > 1) flags.push({ key: 'DUP_PHONE', label: 'Dup Mobile', bg: '#fee2e2', fg: '#991b1b' });
         if (n && nameCount[n] > 1) flags.push({ key: 'DUP_NAME', label: 'Same Name', bg: '#e0e7ff', fg: '#3730a3' });
 
