@@ -1260,6 +1260,7 @@
         if (uniq <= Math.ceil(firstWord.length * 0.5) && firstWord.length <= 8) return 'Random?';
         if (/[bcdfghjklmnpqrstvwxyz]{4,}/.test(firstWord)) return 'Random?';
       }
+      if (!/\d/.test(s)) return 'No Roll No';
       return '';
     }
 

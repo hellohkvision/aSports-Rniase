@@ -1769,6 +1769,10 @@
       if (hasDoubles && missingPartnerEvent) {
         return showAlert('Please enter Partner Name & Roll No for "' + missingPartnerEvent + '".');
       }
+      const noRollPartnerEvent = selectedDoubles.find(ev => !/\d/.test(partnerValues[ev] || ''));
+      if (hasDoubles && noRollPartnerEvent) {
+        return showAlert('Please include Roll Number with Partner Name for "' + noRollPartnerEvent + '" (e.g. Aman Das 26BED018).');
+      }
       if (!declaration) return showAlert('Please tick the declaration checkbox.');
 
       const isEdit = Boolean(editState);
