@@ -1665,6 +1665,28 @@
       }
     });
 
+    function validateRealName(name) {
+      const clean = String(name || '').trim().replace(/\s+/g, ' ');
+      if (!/^[A-Za-z.\s'-]+$/.test(clean)) {
+        return 'Full Name should contain only letters (no numbers or symbols).';
+      }
+      const letters = clean.replace(/[^A-Za-z]/g, '').toLowerCase();
+      if (letters.length < 3) {
+        return 'Please enter your real Full Name.';
+      }
+      const dummy = ['test', 'testing', 'asdf', 'qwerty', 'abcd', 'abc', 'xyz', 'demo', 'fake', 'random', 'none', 'admin', 'user', 'sample', 'hello', 'hi', 'boy', 'girl', 'name', 'student', 'null'];
+      if (dummy.includes(letters)) {
+        return 'Please enter your real Full Name (not a test/dummy word).';
+      }
+      if (/(.)\1{2,}/.test(letters)) {
+        return 'Please enter a valid Full Name (no repeated random letters).';
+      }
+      if (!/[aeiouy]/.test(letters)) {
+        return 'Please enter your real Full Name.';
+      }
+      return '';
+    }
+
     form.addEventListener('submit', async e => {
       e.preventDefault();
       clearAlert();
@@ -1688,6 +1710,8 @@
         .join(' | ');
 
       if (!fullName) return showAlert('Please enter your Full Name.');
+      const nameErr = validateRealName(fullName);
+      if (nameErr) return showAlert(nameErr);
       if (!rollNo) return showAlert('Please enter your Roll Number.');
       if (!course) return showAlert('Please select your Course (B.Ed. or M.Ed.).');
       if (!year) return showAlert('Please select your Year (1st Year or 2nd Year).');
