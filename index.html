@@ -879,7 +879,7 @@
       html, body { background: #fff !important; padding: 0 !important; margin: 0 !important; }
       .wrap { max-width: 100% !important; width: 100% !important; padding: 0 !important; margin: 0 !important; }
       .hero-sub, .status-row, .receipt-actions, .bottom-bar, .demo-chip,
-      .edit-bar, .edit-lookup-card, .editing-banner, .copy-btn { display: none !important; }
+      .edit-bar, .edit-lookup-card, .editing-banner, .copy-btn, .ny-banner { display: none !important; }
 
       /* Clean official header that prints crisply with OR without Background graphics */
       .hero {
@@ -1032,6 +1032,45 @@
       cursor: pointer;
       white-space: nowrap;
     }
+    /* Auto New Year 2027 Greeting (1–2 Jan 2027 IST only) */
+    .ny-banner {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 50%, #eff6ff 100%);
+      border: 1px solid #fcd34d;
+      border-radius: 14px;
+      padding: 12px 15px;
+      margin-bottom: 14px;
+      color: #78350f;
+      box-shadow: 0 6px 20px -14px rgba(180, 83, 9, 0.35);
+    }
+    .ny-banner.show { display: flex; }
+    .ny-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: #fef08a;
+      border: 1px solid #facc15;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .ny-banner strong {
+      display: block;
+      font-size: 14px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.25;
+    }
+    .ny-banner span {
+      display: block;
+      font-size: 12.2px;
+      color: #475569;
+      margin-top: 1px;
+    }
   </style>
 </head>
 <body>
@@ -1066,6 +1105,15 @@
     <div class="demo-chip" id="demoBanner">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span>Preview Mode — Set <code>API_URL</code> in <code>index.html</code> to connect Google Sheets on Vercel.</span>
+    </div>
+
+    <!-- Auto Happy New Year 2027 Banner (Shows only on 1 & 2 Jan 2027 IST) -->
+    <div class="ny-banner" id="nyBanner" role="status" aria-live="polite">
+      <div class="ny-icon">✨</div>
+      <div>
+        <strong>Happy New Year 2027!</strong>
+        <span>Wishing all RNIASE athletes a bright, healthy, and victorious year ahead.</span>
+      </div>
     </div>
 
     <!-- Edit Existing Registration -->
@@ -1834,6 +1882,17 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
     }
+    // Auto-show Happy New Year 2027 banner only on 1 & 2 January 2027 (IST)
+    (function checkNewYearBanner() {
+      try {
+        const ist = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        const previewNY = new URLSearchParams(location.search).get('ny') === '1';
+        if (previewNY || ist === '2027-01-01' || ist === '2027-01-02') {
+          const el = document.getElementById('nyBanner');
+          if (el) el.classList.add('show');
+        }
+      } catch (e) {}
+    })();
   </script>
 </body>
 </html>
