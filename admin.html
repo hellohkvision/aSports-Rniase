@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link href="https://api.fontshare.com/v2/css?f[]=satoshi@500,700,900&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -678,6 +679,7 @@
         <div class="hero-actions">
           <button class="btn-ghost" onclick="loadReport()">↻ Refresh</button>
           <button class="btn-ghost" onclick="exportActiveCSV()">↓ Export CSV</button>
+          <button class="btn-ghost" onclick="exportSportWiseExcel()">↓ Export Excel (.xlsx)</button>
           <button class="btn-ghost" onclick="window.print()">⎙ Print / PDF</button>
           <button class="btn-ghost danger" onclick="openResetModal()">↺ Reset Data</button>
           <button class="btn-ghost" onclick="logout()">Lock</button>
@@ -1397,6 +1399,7 @@
               <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#334155;padding:0 6px;cursor:pointer">
                 <input type="checkbox" id="sw-hide-empty" checked onchange="filterSportWise()" /> Hide empty
               </label>
+              <button type="button" class="btn-ghost" style="color:#1e3a8a;border-color:#bfdbfe;background:#eff6ff;padding:8px 14px;font-size:12.5px;border-radius:9px" onclick="exportSportWiseExcel()">↓ Export Excel (.xlsx)</button>
               <button type="button" class="btn-primary" style="width:auto;padding:8px 14px;font-size:12.5px;border-radius:9px" onclick="window.print()">⎙ Print All PDF</button>
             </div>
           </div>
@@ -1673,6 +1676,248 @@
       } catch (err) {
         hideToast();
         alert('Network error. Please try again.');
+      }
+    }
+
+    async function exportSportWiseExcel() {
+      if (!REPORT) return;
+      if (typeof ExcelJS === 'undefined') {
+        alert('Excel export library could not load. Please check your internet connection and refresh.');
+        return;
+      }
+
+      const type = $('sw-type')?.value || 'ALL';
+      const gender = $('sw-gender')?.value || 'ALL';
+      const ev = $('sw-event')?.value || 'ALL';
+      const hideEmpty = $('sw-hide-empty')?.checked ?? true;
+
+      const blocks = buildSportBlocks().filter(b => {
+        if (type !== 'ALL' && b.type !== type) return false;
+        if (gender !== 'ALL' && b.gender !== gender) return false;
+        if (ev !== 'ALL' && b.name !== ev) return false;
+        if (hideEmpty && b.students.length === 0) return false;
+        return true;
+      });
+
+      if (!blocks.length) {
+        alert('No matching sport sheets found to export.');
+        return;
+      }
+
+      showToast('Generating formatted Excel...');
+      try {
+        const wb = new ExcelJS.Workbook();
+        wb.creator = 'Radhanath IASE Athletic Meet Admin';
+        wb.created = new Date();
+
+        const ws = wb.addWorksheet('Sport Wise Report', {
+          pageSetup: {
+            paperSize: 9,
+            orientation: 'portrait',
+            fitToPage: true,
+            fitToWidth: 1,
+            fitToHeight: 0,
+            margins: { left: 0.35, right: 0.35, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 }
+          },
+          views: [{ showGridLines: true }]
+        });
+
+        ws.columns = [
+          { width: 6 },   // A: Sr
+          { width: 17 },  // B: Reg ID
+          { width: 24 },  // C: Full Name
+          { width: 12 },  // D: Roll No
+          { width: 17 },  // E: Class
+          { width: 15 },  // F: Mobile
+          { width: 24 },  // G: Partner
+          { width: 19 },  // H: Sign / Present
+          { width: 12 }   // I: Position
+        ];
+
+        const thinBorder = { style: 'thin', color: { argb: 'FFCBD5E1' } };
+        const allThin = { top: thinBorder, left: thinBorder, bottom: thinBorder, right: thinBorder };
+
+        const palette = {
+          outMen:   { bg: 'FFEFF6FF', text: 'FF1E3A8A', border: 'FFBFDBFE' },
+          outWomen: { bg: 'FFFDF2F8', text: 'FF9D174D', border: 'FFFBCFE8' },
+          inMen:    { bg: 'FFF0FDFA', text: 'FF115E59', border: 'FF99F6E4' },
+          inWomen:  { bg: 'FFFFF1F2', text: 'FF9F1239', border: 'FFFECDD3' }
+        };
+
+        ws.mergeCells('A1:I1');
+        const r1 = ws.getCell('A1');
+        r1.value = 'Radhanath IASE, Kataka · Notice No. 2040 · Session 2026–2027';
+        r1.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF475569' } };
+        r1.alignment = { horizontal: 'center', vertical: 'middle' };
+        ws.getRow(1).height = 20;
+
+        ws.mergeCells('A2:I2');
+        const r2 = ws.getCell('A2');
+        r2.value = 'Annual Athletic Meet 2027 — Sport-Wise Student Data';
+        r2.font = { name: 'Calibri', size: 15, bold: true, color: { argb: 'FF0F172A' } };
+        r2.alignment = { horizontal: 'center', vertical: 'middle' };
+        ws.getRow(2).height = 26;
+        for (let c = 1; c <= 9; c++) {
+          ws.getCell(2, c).border = { bottom: { style: 'medium', color: { argb: 'FF1E40AF' } } };
+        }
+
+        let rowIdx = 4;
+
+        blocks.forEach((b) => {
+          const key = b.type === 'Outdoor'
+            ? (b.gender === 'Men' ? 'outMen' : 'outWomen')
+            : (b.gender === 'Men' ? 'inMen' : 'inWomen');
+          const pal = palette[key];
+          const isDbl = b.type === 'Indoor' && b.name.toLowerCase().includes('double');
+
+          ws.mergeCells(rowIdx, 1, rowIdx, 9);
+          const headCell = ws.getCell(rowIdx, 1);
+          headCell.value = `${b.type.toUpperCase()} · ${b.name} — ${b.gender.toUpperCase()} (${b.students.length} student${b.students.length === 1 ? '' : 's'})`;
+          headCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: pal.text } };
+          headCell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+          headCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: pal.bg } };
+          ws.getRow(rowIdx).height = 25;
+          for (let c = 1; c <= 9; c++) {
+            ws.getCell(rowIdx, c).border = {
+              top: { style: 'thin', color: { argb: pal.border } },
+              bottom: { style: 'thin', color: { argb: pal.border } },
+              left: c === 1 ? { style: 'thin', color: { argb: pal.border } } : undefined,
+              right: c === 9 ? { style: 'thin', color: { argb: pal.border } } : undefined
+            };
+          }
+          rowIdx++;
+
+          const thRow = ws.getRow(rowIdx);
+          thRow.height = 22;
+          if (isDbl) {
+            const headers = ['Sr', 'Reg ID', 'Full Name', 'Roll No', 'Class', 'Mobile', 'Partner', 'Sign / Present', 'Position'];
+            headers.forEach((h, i) => {
+              const cell = ws.getCell(rowIdx, i + 1);
+              cell.value = h;
+              cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF334155' } };
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+              cell.alignment = { horizontal: (i === 2 || i === 5 || i === 6) ? 'left' : 'center', vertical: 'middle', wrapText: true };
+              cell.border = allThin;
+            });
+          } else {
+            ws.mergeCells(rowIdx, 3, rowIdx, 4);
+            const cols = [
+              { c: 1, val: 'Sr', align: 'center' },
+              { c: 2, val: 'Reg ID', align: 'center' },
+              { c: 3, val: 'Full Name', align: 'left' },
+              { c: 5, val: 'Roll No', align: 'center' },
+              { c: 6, val: 'Class', align: 'center' },
+              { c: 7, val: 'Mobile', align: 'left' },
+              { c: 8, val: 'Sign / Present', align: 'center' },
+              { c: 9, val: 'Position', align: 'center' }
+            ];
+            for (let c = 1; c <= 9; c++) {
+              const cell = ws.getCell(rowIdx, c);
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+              cell.border = allThin;
+            }
+            cols.forEach(item => {
+              const cell = ws.getCell(rowIdx, item.c);
+              cell.value = item.val;
+              cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF334155' } };
+              cell.alignment = { horizontal: item.align, vertical: 'middle', wrapText: true };
+            });
+          }
+          rowIdx++;
+
+          if (!b.students.length) {
+            ws.mergeCells(rowIdx, 1, rowIdx, 9);
+            const ec = ws.getCell(rowIdx, 1);
+            ec.value = 'No students registered yet.';
+            ec.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF64748B' } };
+            ec.alignment = { horizontal: 'center', vertical: 'middle' };
+            ws.getRow(rowIdx).height = 22;
+            for (let c = 1; c <= 9; c++) ws.getCell(rowIdx, c).border = allThin;
+            rowIdx++;
+          } else {
+            b.students.forEach((s, idx) => {
+              const dr = ws.getRow(rowIdx);
+              dr.height = 25;
+              if (isDbl) {
+                const vals = [
+                  idx + 1,
+                  s.regId,
+                  s.name,
+                  s.rollNo,
+                  `${s.course} (${s.year})`,
+                  String(s.mobile || ''),
+                  getEventPartner(s.partnerDetails, b.name),
+                  '',
+                  ''
+                ];
+                vals.forEach((v, i) => {
+                  const cell = ws.getCell(rowIdx, i + 1);
+                  cell.value = v;
+                  cell.font = { name: 'Calibri', size: 9.5, bold: i === 2, color: { argb: 'FF0F172A' } };
+                  cell.alignment = { horizontal: (i === 2 || i === 5 || i === 6) ? 'left' : 'center', vertical: 'middle', wrapText: true };
+                  cell.border = allThin;
+                });
+              } else {
+                ws.mergeCells(rowIdx, 3, rowIdx, 4);
+                for (let c = 1; c <= 9; c++) ws.getCell(rowIdx, c).border = allThin;
+                const vals = [
+                  { c: 1, val: idx + 1, align: 'center', bold: false },
+                  { c: 2, val: s.regId, align: 'center', bold: false },
+                  { c: 3, val: s.name, align: 'left', bold: true },
+                  { c: 5, val: s.rollNo, align: 'center', bold: false },
+                  { c: 6, val: `${s.course} (${s.year})`, align: 'center', bold: false },
+                  { c: 7, val: String(s.mobile || ''), align: 'left', bold: false },
+                  { c: 8, val: '', align: 'center', bold: false },
+                  { c: 9, val: '', align: 'center', bold: false }
+                ];
+                vals.forEach(item => {
+                  const cell = ws.getCell(rowIdx, item.c);
+                  cell.value = item.val;
+                  cell.font = { name: 'Calibri', size: 9.5, bold: item.bold, color: { argb: 'FF0F172A' } };
+                  cell.alignment = { horizontal: item.align, vertical: 'middle', wrapText: true };
+                });
+              }
+              rowIdx++;
+            });
+          }
+
+          rowIdx++;
+        });
+
+        rowIdx++;
+        ws.mergeCells(rowIdx, 1, rowIdx, 3);
+        ws.mergeCells(rowIdx, 4, rowIdx, 6);
+        ws.mergeCells(rowIdx, 7, rowIdx, 9);
+        const signs = [
+          { c: 1, label: 'Prepared by\nAthletic Society' },
+          { c: 4, label: 'Verified by\nSecretary / Officer-in-Charge' },
+          { c: 7, label: 'Approved by\nPrincipal, Radhanath IASE, Kataka' }
+        ];
+        ws.getRow(rowIdx).height = 36;
+        signs.forEach(s => {
+          const cell = ws.getCell(rowIdx, s.c);
+          cell.value = s.label;
+          cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF334155' } };
+          cell.alignment = { horizontal: 'center', vertical: 'bottom', wrapText: true };
+        });
+
+        const suffix = ev !== 'ALL'
+          ? '_' + ev.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '')
+          : (type !== 'ALL' || gender !== 'ALL' ? `_${type}_${gender}`.replace(/ALL/g, '').replace(/__+/g, '_').replace(/^_|_$/g, '') : '');
+        const filename = `RNIASE_2027_Sport_Wise_Report${suffix}.xlsx`;
+
+        const buffer = await wb.xlsx.writeBuffer();
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        showToast('Excel downloaded!');
+      } catch (err) {
+        hideToast();
+        console.error(err);
+        alert('Could not generate Excel file. Please try again.');
       }
     }
 
